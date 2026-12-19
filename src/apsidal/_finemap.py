@@ -127,8 +127,7 @@ def _estimate_noise_params(
     """Exact profile marginal-likelihood MLE for (sigma2, s, tau2) with sigma2 >= 1."""
     p = lam.shape[0]
     if p <= 1:
-        s2 = max(1.0, float(q[0])) if p == 1 else 1.0
-        return s2, 0.0, 0.0
+        return 1.0, 0.0, 0.0
 
     lam_pool, q_pool, has_null_energy = pool_nullspace_energy(lam, q, lam_min_raw=lam_min_raw, is_isolated=is_isolated)
     active = active_spectral_mask(lam_pool, q_pool, lam_min_raw=lam_min_raw)
@@ -848,18 +847,19 @@ def _solve_single_locus(
     if p == 1 or float(np.max(np.abs(z))) <= 1e-12:
         if p == 1 and abs(z[0]) > 1e-12:
             al, mu, mu2, lbf_v, lbf_m, v1 = _ser_step(np.array([1.0]), z.copy(), lp, use_native=use_native, n_threads=nt)
-            qa = sigmoid(lbf_m - log_prior_odds)
-            pip = np.array([qa * al[0]], dtype=np.float64)
-            css = _extract_credible_sets(spec.R, [al], [lbf_m], [v1], [qa], coverage, log_prior_odds)
-            return FineMapResult(
-                pip=pip, alpha=al[None, :], mu=mu[None, :], mu2=mu2[None, :],
-                lbf=np.array([lbf_m]), lbf_variable=lbf_v[None, :], credible_sets=css,
-                prior_weights=prior_weights, beta_mean=al * mu * qa,
-                sigma2=1.0, s_mismatch=0.0, tau2_inf=0.0,
-                outlier_prob=np.zeros(1), flip_prob=np.zeros(1),
-                elbo=float(lbf_m), converged=True, n_iter=1,
-                diagnostics={"m_eff": 1.0, "n_active": 1 if v1 > 0 else 0, "lam_min_raw": spec.lam_min_raw},
-            )
+            if v1 > 0.0 and lbf_m > lbf_enter:
+                qa = sigmoid(lbf_m - log_prior_odds)
+                pip = np.array([qa * al[0]], dtype=np.float64)
+                css = _extract_credible_sets(spec.R, [al], [lbf_m], [v1], [qa], coverage, log_prior_odds)
+                return FineMapResult(
+                    pip=pip, alpha=al[None, :], mu=mu[None, :], mu2=mu2[None, :],
+                    lbf=np.array([lbf_m]), lbf_variable=lbf_v[None, :], credible_sets=css,
+                    prior_weights=prior_weights, beta_mean=al * mu * qa,
+                    sigma2=1.0, s_mismatch=0.0, tau2_inf=0.0,
+                    outlier_prob=np.zeros(1), flip_prob=np.zeros(1),
+                    elbo=float(lbf_m), converged=True, n_iter=1,
+                    diagnostics={"m_eff": 1.0, "n_active": 1, "lam_min_raw": spec.lam_min_raw},
+                )
         return FineMapResult(
             pip=np.zeros(p, dtype=np.float64),
             alpha=np.zeros((0, p), dtype=np.float64), mu=np.zeros((0, p), dtype=np.float64),
