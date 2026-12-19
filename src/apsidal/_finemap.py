@@ -131,7 +131,7 @@ def _estimate_noise_params(
         return s2, 0.0, 0.0
 
     lam_pool, q_pool, has_null_energy = pool_nullspace_energy(lam, q, lam_min_raw=lam_min_raw, is_isolated=is_isolated)
-    active = active_spectral_mask(lam_pool, q_pool, lam_min_raw=lam_min_raw)
+    active = active_spectral_mask(lam_pool, q_pool, lam_min_raw=lam_min_raw, is_isolated=is_isolated)
     if int(np.sum(active)) == 0:
         return 1.0, 0.0, 0.0
     la = lam_pool[active]
@@ -583,7 +583,7 @@ def _clean_z_bayesian(
             bf = 0.0
         else:
             q_c = uz_c * uz_c
-            active = active_spectral_mask(lam, q_raw, spec.lam_min_raw) | active_spectral_mask(lam, q_c, spec.lam_min_raw)
+            active = active_spectral_mask(lam, q_raw, spec.lam_min_raw, is_isolated=spec.is_isolated) | active_spectral_mask(lam, q_c, spec.lam_min_raw, is_isolated=spec.is_isolated)
             ll0, _, _, _ = _gauss_mle_ll(lam, q_raw, active, spec.is_isolated, spec.lam_min_raw, use_native, n_threads)
             ll1, s2_m1, s_m1, t2_m1 = _gauss_mle_ll(lam, q_c, active, spec.is_isolated, spec.lam_min_raw, use_native, n_threads)
             jac = 0.0
@@ -666,7 +666,7 @@ def _run_ibss_fit(
 
     lam_max_loc = max(1e-12, float(np.max(lam)))
     tol_lam_loc = max(1e-6 * lam_max_loc, 4.0 * max(0.0, -spec.lam_min_raw))
-    lam_clean = np.where(lam > tol_lam_loc, lam, 0.0)
+    lam_clean = np.where((lam > tol_lam_loc) | spec.is_isolated, lam, 0.0)
     def spectral_ops(s2_v: float, sm_v: float, t2_v: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         dv = spectral_variance(lam_clean, s2_v, sm_v, t2_v)
         dv = apply_isolated_ld_variance(spec, dv, lam_clean, uz, s2_v, sm_v)
@@ -877,7 +877,7 @@ def _solve_single_locus(
     uz = U.T @ z_eff
 
     # Common active eigen-subspace for exact ELBO comparability across refinement starts
-    active_m = active_spectral_mask(lam, uz * uz, spec.lam_min_raw)
+    active_m = active_spectral_mask(lam, uz * uz, spec.lam_min_raw, is_isolated=spec.is_isolated)
 
     # Initial (sigma2, s_mis) via robust Student-t spectral profile ML (tau2=0 for greedy growth)
     s2_init, s_init, t2_init = _estimate_noise_params(lam, uz * uz, allow_tau=False, robust_sigma=True, is_isolated=spec.is_isolated, lam_min_raw=spec.lam_min_raw, use_native=use_native, n_threads=nt)
@@ -941,7 +941,7 @@ def _solve_single_locus(
         n_refines += 1
         # Warm-start polish of (sigma2, s_mis, tau2) and existing IBSS components on improved support
         tol_lc = max(1e-6 * max(1e-12, float(np.max(lam))), 4.0 * max(0.0, -spec.lam_min_raw))
-        lh_b = np.where(lam > tol_lc, lam, 0.0)
+        lh_b = np.where((lam > tol_lc) | spec.is_isolated, lam, 0.0)
         q_b, _ = _compute_expected_spectral_energy(U, U2, lh_b, uz, best["alphas"], best["mus"], best["mu2s"])
         s2_p, sm_p, t2_p = _estimate_noise_params(lam, q_b, allow_tau=True, robust_sigma=False, is_isolated=spec.is_isolated, lam_min_raw=spec.lam_min_raw, use_native=use_native, n_threads=nt)
         best["sigma2"], best["s_mis"], best["tau2"] = s2_p, sm_p, t2_p

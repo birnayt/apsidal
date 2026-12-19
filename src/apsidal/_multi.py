@@ -372,7 +372,7 @@ def _solve_multi_core(
                 w_list.append(np.zeros(0))
                 d_list.append(np.zeros(0))
                 continue
-            lm_m = np.where(spec.lam > max(1e-6 * max(1e-12, float(np.max(spec.lam))), 4.0 * max(0.0, -spec.lam_min_raw)), spec.lam, 0.0)
+            lm_m = np.where((spec.lam > max(1e-6 * max(1e-12, float(np.max(spec.lam))), 4.0 * max(0.0, -spec.lam_min_raw))) | spec.is_isolated, spec.lam, 0.0)
             d = spectral_variance(spec.lam, sigma2s[m], s_miss[m], tau2s[m])
             d = apply_isolated_ld_variance(spec, d, lm_m, uz_list[m], sigma2s[m], s_miss[m])
             inv_d = 1.0 / d

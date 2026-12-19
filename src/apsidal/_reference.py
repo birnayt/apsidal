@@ -97,7 +97,7 @@ def reference_finemap_fixed_noise(
     lam_sum = float(np.sum(lam_pos))
     m_eff = float(np.clip((np.sum(np.sqrt(lam_pos))) ** 2 / max(lam_sum, 1e-12), 1.0, float(p)))
     tol_l = max(1e-6 * max(1e-12, float(np.max(lam_pos))), 4.0 * max(0.0, -lam_min_raw))
-    lam = np.where(lam_pos > tol_l, lam_pos, 0.0)
+    lam = np.where((lam_pos > tol_l) | is_iso_mode, lam_pos, 0.0)
     d = np.maximum(sigma2 * ((1.0 - s) * lam + s) + tau2 * lam * lam, 1e-12)
     cpl_m = ~is_iso_mode
     cpl_pos = cpl_m & (lam > 0.0)

@@ -280,11 +280,18 @@ def sigmoid(x: float) -> float:
     return ex / (1.0 + ex)
 
 
-def active_spectral_mask(lam: np.ndarray, q: np.ndarray, lam_min_raw: float = 0.0) -> np.ndarray:
+def active_spectral_mask(
+    lam: np.ndarray,
+    q: np.ndarray,
+    lam_min_raw: float = 0.0,
+    is_isolated: np.ndarray | None = None,
+) -> np.ndarray:
     """Rotation-invariant active eigenmode mask (includes/excludes the full nullspace together)."""
     lam_max = max(1e-12, float(np.max(lam)))
     tol_lam = max(1e-5 * lam_max, 4.0 * max(0.0, -float(lam_min_raw)))
     pos = lam > tol_lam
+    if is_isolated is not None:
+        pos = pos | np.asarray(is_isolated, dtype=bool)
     null = ~pos
     d0 = int(np.sum(null))
     if d0 == 0:
@@ -314,6 +321,8 @@ def pool_nullspace_energy(lam: np.ndarray, q: np.ndarray, lam_min_raw: float = 0
     lam_max = max(1e-12, float(np.max(lam_arr)))
     tol_null = max(1e-5 * lam_max, 4.0 * max(0.0, -float(lam_min_raw)))
     lam_out = np.where(lam_arr <= tol_null, 0.0, lam_arr)
+    if is_isolated is not None:
+        lam_out = np.where(np.asarray(is_isolated, dtype=bool), lam_arr, lam_out)
 
     # Pool only the coupled ker(R) nullspace (lam == 0); never pool repeated positive
     # eigenvalues (which would turn robust Student-t/median scoring into a mean).
