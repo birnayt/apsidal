@@ -244,12 +244,21 @@ def _solve_multi_core(
     M = len(z_list)
     if M == 1:
         if masks is not None:
+            if len(masks) != 1:
+                raise ValueError("masks length mismatch")
+            z0 = np.asarray(z_list[0], dtype=np.float64)
+            R0 = np.asarray(R_list[0], dtype=np.float64)
+            if z0.ndim != 1:
+                raise ValueError(f"z must be 1D, got shape {z0.shape}")
+            p = z0.shape[0]
+            if p == 0:
+                raise ValueError("z must be non-empty")
+            if R0.ndim != 2 or R0.shape != (p, p):
+                raise ValueError(f"R must have shape ({p}, {p}), got {R0.shape}")
             mk = np.asarray(masks[0], dtype=bool)
-            z0, R0 = validate_z_R(z_list[0], R_list[0])
-            if mk.shape != z0.shape:
+            if mk.shape != (p,):
                 raise ValueError("Mask 0 shape mismatch")
             if not np.any(mk):
-                p = len(z0)
                 return FineMapResult(
                     pip=np.zeros(p), alpha=np.zeros((0, p)), mu=np.zeros((0, p)), mu2=np.zeros((0, p)),
                     lbf=np.zeros(0), lbf_variable=np.zeros((0, p)), credible_sets=[],
@@ -261,7 +270,6 @@ def _solve_multi_core(
             if not np.all(mk):
                 lp_sub = log_pi[mk] if log_pi is not None else None
                 sub = _solve_single_locus(z0[mk], R0[np.ix_(mk, mk)], log_pi=lp_sub, coverage=float(coverage), n=n_list[0] if n_list else None, device=device, backend=backend, n_threads=n_threads)
-                p = len(z0)
                 pip = np.zeros(p); pip[mk] = sub.pip
                 bm = np.zeros(p); bm[mk] = sub.beta_mean
                 fp = np.zeros(p); fp[mk] = sub.flip_prob
