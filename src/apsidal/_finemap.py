@@ -467,7 +467,9 @@ def _extract_credible_sets(
     p = R.shape[0]
     min_purity = 0.5
 
-    for l_idx, (alpha, lbf, v_l, qa) in enumerate(zip(alphas, lbfs, vs, q_active)):
+    comp_order = sorted(range(len(alphas)), key=lambda i: (-lbfs[i], -vs[i], i))
+    for l_idx in comp_order:
+        alpha, lbf, v_l, qa = alphas[l_idx], lbfs[l_idx], vs[l_idx], q_active[l_idx]
         if v_l <= 0.0 or lbf < lbf_min or qa < 0.5:
             continue
         order = np.argsort(-alpha, kind="mergesort")
@@ -493,15 +495,11 @@ def _extract_credible_sets(
             mean_r2 = float(np.mean(tri * tri))
         if min_r < min_purity:
             continue
-        # Deduplicate substantially overlapping credible sets (keep stronger lbf)
+        # Deduplicate against previously retained higher-LBF credible sets
         iset = set(idx)
-        dup_of = -1
-        for ci, prev in enumerate(seen_sets):
-            inter = len(iset & prev)
-            if inter > 0 and inter >= 0.5 * min(len(iset), len(prev)):
-                dup_of = ci
-                break
-        entry = {
+        if any(len(iset & prev) >= 0.5 * min(len(iset), len(prev)) for prev in seen_sets):
+            continue
+        css.append({
             "component": int(l_idx),
             "indices": idx,
             "coverage": cov_actual,
@@ -512,14 +510,8 @@ def _extract_credible_sets(
             "lbf": float(lbf),
             "posterior_active": float(qa),
             "size": int(len(idx)),
-        }
-        if dup_of >= 0:
-            if lbf > css[dup_of]["lbf"]:
-                css[dup_of] = entry
-                seen_sets[dup_of] = iset
-        else:
-            css.append(entry)
-            seen_sets.append(iset)
+        })
+        seen_sets.append(iset)
 
     css.sort(key=lambda d: (-d["lbf"], d["indices"][0]))
     return css

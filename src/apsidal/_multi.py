@@ -167,7 +167,9 @@ def _extract_mv_cs(
     p = masks[0].shape[0]
     min_purity = 0.5
 
-    for l_idx, (alpha, lbf, vl, qa) in enumerate(zip(alphas, lbfs, vs, q_active)):
+    comp_order = sorted(range(len(alphas)), key=lambda i: (-lbfs[i], -vs[i], i))
+    for l_idx in comp_order:
+        alpha, lbf, vl, qa = alphas[l_idx], lbfs[l_idx], vs[l_idx], q_active[l_idx]
         if vl <= 0.0 or lbf < lbf_min or qa < 0.5:
             continue
         order = np.argsort(-alpha, kind="mergesort")
@@ -200,13 +202,9 @@ def _extract_mv_cs(
         if min_r < min_purity:
             continue
         iset = set(idx)
-        dup_of = -1
-        for ci, prev in enumerate(seen_sets):
-            inter = len(iset & prev)
-            if inter > 0 and inter >= 0.5 * min(len(iset), len(prev)):
-                dup_of = ci
-                break
-        entry = {
+        if any(len(iset & prev) >= 0.5 * min(len(iset), len(prev)) for prev in seen_sets):
+            continue
+        css.append({
             "component": int(l_idx),
             "indices": idx,
             "coverage": cov_actual,
@@ -216,14 +214,8 @@ def _extract_mv_cs(
             "lbf": float(lbf),
             "posterior_active": float(qa),
             "size": int(len(idx)),
-        }
-        if dup_of >= 0:
-            if lbf > css[dup_of]["lbf"]:
-                css[dup_of] = entry
-                seen_sets[dup_of] = iset
-        else:
-            css.append(entry)
-            seen_sets.append(iset)
+        })
+        seen_sets.append(iset)
 
     css.sort(key=lambda d: (-d["lbf"], d["indices"][0]))
     return css
@@ -489,6 +481,17 @@ def _solve_multi_core(
         if max_diff < 1e-4 and nd < 1e-3:
             converged = True
             break
+
+    # Sort components deterministically by descending lbf (matching _solve_single_locus)
+    if alphas:
+        comp_ord = sorted(range(len(alphas)), key=lambda i: (-lbfs[i], -vs[i], i))
+        alphas = [alphas[i] for i in comp_ord]
+        mu_mats = [mu_mats[i] for i in comp_ord]
+        mu2_mats = [mu2_mats[i] for i in comp_ord]
+        lbf_vars = [lbf_vars[i] for i in comp_ord]
+        lbfs = [lbfs[i] for i in comp_ord]
+        vs = [vs[i] for i in comp_ord]
+        rhos = [rhos[i] for i in comp_ord]
 
     q_active = [sigmoid(lm - log_prior_odds) for lm in lbfs]
     if alphas:
