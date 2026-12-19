@@ -29,11 +29,14 @@ def link_genes(
     """Compute calibrated locus- and CS-level gene causal posteriors combining functional evidence."""
     pos = np.asarray(variant_pos, dtype=np.float64)
     p = pos.shape[0]
-    pip = np.clip(np.asarray(finemap_result.pip, dtype=np.float64), 0.0, 1.0)
+    pip_raw = np.asarray(finemap_result.pip, dtype=np.float64)
     if not np.all(np.isfinite(pos)):
         raise ValueError("variant_pos contains non-finite values")
-    if pip.shape != (p,):
-        raise ValueError(f"variant_pos length {p} != pip length {pip.shape[0]}")
+    if pip_raw.shape != (p,):
+        raise ValueError(f"variant_pos length {p} != pip length {pip_raw.shape[0]}")
+    if not np.all(np.isfinite(pip_raw)):
+        raise ValueError("finemap_result.pip contains non-finite values")
+    pip = np.clip(pip_raw, 0.0, 1.0)
 
     if isinstance(genes, pd.DataFrame):
         gdf = genes.reset_index(drop=True)
@@ -88,13 +91,20 @@ def link_genes(
                 gi = name_to_idx.get(str(item["gene_name"]))
             if gi is None:
                 continue
-            pp4 = float(np.clip(item.get("pp_h4", 0.0), 0.0, 1.0))
+            pp4_raw = item.get("pp_h4", 0.0)
+            if pd.isna(pp4_raw):
+                continue
+            pp4_f = float(pp4_raw)
+            if not math.isfinite(pp4_f):
+                continue
+            pp4 = float(np.clip(pp4_f, 0.0, 1.0))
             if pp4 > eqtl_gene_pp[gi]:
                 eqtl_gene_pp[gi] = pp4
             sp = item.get("snp_pp_h4")
             if sp is not None:
-                sp_arr = np.clip(np.asarray(sp, dtype=np.float64), 0.0, 1.0)
-                if sp_arr.shape == (p,):
+                sp_raw = np.asarray(sp, dtype=np.float64)
+                if sp_raw.shape == (p,):
+                    sp_arr = np.where(np.isfinite(sp_raw), np.clip(sp_raw, 0.0, 1.0), 0.0)
                     eqtl_snp_pp[gi] = np.maximum(eqtl_snp_pp[gi], pp4 * sp_arr)
 
     # 4. Chromatin accessibility-to-gene links (INTAGLIO format)
@@ -113,9 +123,17 @@ def link_genes(
                 gi = id_to_idx.get(_strip_gene_version(str(row.gene_id)))
             if gi is None:
                 continue
-            st = float(getattr(row, "start", -1.0))
-            en = float(getattr(row, "end", -1.0))
-            pl = float(np.clip(getattr(row, "p_link", 0.0), 0.0, 0.999999))
+            st_raw = getattr(row, "start", -1.0)
+            en_raw = getattr(row, "end", -1.0)
+            pl_raw = getattr(row, "p_link", 0.0)
+            if pd.isna(st_raw) or pd.isna(en_raw) or pd.isna(pl_raw):
+                continue
+            st = float(st_raw)
+            en = float(en_raw)
+            pl_f = float(pl_raw)
+            if not (math.isfinite(st) and math.isfinite(en) and math.isfinite(pl_f)):
+                continue
+            pl = float(np.clip(pl_f, 0.0, 0.999999))
             if pl <= 0.0:
                 continue
             hit = (pos >= st) & (pos <= en)
