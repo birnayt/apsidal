@@ -9,7 +9,6 @@ import numpy as np
 from ._finemap import (
     _compute_expected_spectral_energy,
     _clean_z_bayesian,
-    _corruption_estep,
     _estimate_noise_params,
     _fit_ard_logistic_weights,
     _solve_single_locus,
@@ -298,14 +297,11 @@ def _solve_multi_core(
             raise ValueError("masks length mismatch")
         mask_arrs = [np.asarray(m, dtype=bool) for m in masks]
 
-    z_full_list: list[np.ndarray] = []
     R_full_list: list[np.ndarray] = []
     specs: list[SpectralLD | None] = []
     uz_list: list[np.ndarray] = []
-    uz_raw_list: list[np.ndarray] = []
-    s_rob_list: list[float] = []
-    s2_gc_list: list[float] = []
-    w_rep_list: list[float] = []
+    flip_prob = np.zeros(p, dtype=np.float64)
+    outlier_prob = np.zeros(p, dtype=np.float64)
 
     for m in range(M):
         zm = np.asarray(z_list[m], dtype=np.float64)
@@ -316,32 +312,24 @@ def _solve_multi_core(
         if mk.shape != (p,):
             raise ValueError(f"Mask {m} shape mismatch")
         if int(np.sum(mk)) == 0:
-            z_full_list.append(np.zeros(p))
             R_full_list.append(np.eye(p))
             specs.append(None)
             uz_list.append(np.zeros(0))
-            uz_raw_list.append(np.zeros(0))
-            s_rob_list.append(0.0)
-            s2_gc_list.append(1.0)
-            w_rep_list.append(0.0)
             continue
         z_sub, R_sub = validate_z_R(zm[mk], Rm[np.ix_(mk, mk)])
         spec = prepare_spectral_ld(R_sub, device=device)
         uz_raw = spec.U.T @ z_sub
-        z_eff, _, _, s_rob, s2_gc, lbf_rep = _clean_z_bayesian(spec, z_sub, uz_raw, use_native=use_native, n_threads=n_threads)
-        z_full = np.zeros(p, dtype=np.float64)
-        z_full[mk] = z_sub
-        z_full_list.append(z_full)
+        # fp_m and op_m from _clean_z_bayesian are already BMA-weighted by w_rep and scored
+        # against the repaired neighborhood z_eff (matching single-locus _solve_single_locus).
+        z_eff, fp_m, op_m, _, _, _ = _clean_z_bayesian(spec, z_sub, uz_raw, use_native=use_native, n_threads=n_threads)
+        flip_prob[mk] = np.maximum(flip_prob[mk], fp_m)
+        outlier_prob[mk] = np.maximum(outlier_prob[mk], op_m)
         R_sym = 0.5 * (Rm + Rm.T)
         R_sym = np.where(np.isfinite(R_sym), R_sym, 0.0)
         np.fill_diagonal(R_sym, 1.0)
         R_full_list.append(R_sym)
         specs.append(spec)
         uz_list.append(spec.U.T @ z_eff)
-        uz_raw_list.append(uz_raw)
-        s_rob_list.append(s_rob)
-        s2_gc_list.append(s2_gc)
-        w_rep_list.append(sigmoid(lbf_rep) if lbf_rep != 0.0 else 0.0)
 
     if n_list is not None and len(n_list) == M and all(x is not None and float(x) > 0 for x in n_list):
         n_arr = np.asarray(n_list, dtype=np.float64)
@@ -510,22 +498,6 @@ def _solve_multi_core(
         lbf_arr = np.zeros(0)
         pip = np.zeros(p)
         beta_mean = np.zeros(p)
-
-    # Max corruption probabilities across ancestries
-    flip_prob = np.zeros(p, dtype=np.float64)
-    outlier_prob = np.zeros(p, dtype=np.float64)
-    for m, spec in enumerate(specs):
-        if spec is None:
-            continue
-        mk = mask_arrs[m]
-        b_m = np.zeros(p, dtype=np.float64)
-        for al, mm, qa in zip(alphas, mu_mats, q_active):
-            b_m += qa * al * mm[m]
-        ur_f = uz_raw_list[m] - spec.lam * (spec.U.T @ b_m[mk])
-        _, fp, op, _ = _corruption_estep(spec, z_full_list[m][mk], ur_f, s2_gc_list[m], s_rob_list[m], tau2s[m], score_only=True)
-        wr = w_rep_list[m]
-        flip_prob[mk] = np.maximum(flip_prob[mk], wr * fp)
-        outlier_prob[mk] = np.maximum(outlier_prob[mk], wr * op)
 
     css = _extract_mv_cs(R_full_list, mask_arrs, alphas, lbfs, vs, q_active, float(coverage), log_prior_odds)
 
