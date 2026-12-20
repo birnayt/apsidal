@@ -75,3 +75,66 @@ def test_multi_ancestry_components_sorted_descending_and_aligned():
         assert abs(cs["lbf"] - float(res.lbf[k])) < 1e-12
         assert int(np.argmax(res.alpha[k])) in cs["indices"]
         assert int(np.argmax(res.lbf_variable[k])) in cs["indices"]
+
+
+def test_multi_ancestry_resorts_out_of_order_components():
+    """Verify the LBF re-sort when the forward pass adds components out of order."""
+    p = 40
+    R0 = _ar1(p, 0.75)
+    R1 = _ar1(p, 0.68)
+    z0 = -15.5 * R0[:, 15] + 13.0 * R0[:, 17]
+    z1 = 0.5 * (-15.5 * R1[:, 15] + 13.0 * R1[:, 17])
+
+    res = apsidal.finemap_multi_ancestry([z0, z1], [R0, R1])
+    rhos = res.diagnostics["rho_per_component"]
+    assert res.lbf.size == 3
+    assert len(rhos) == 3
+    # Without the re-sort in _solve_multi_core, SNP 15 enters before SNP 17
+    # with a much smaller LBF (~35.8 vs ~89.0) and a higher rho (0.95 vs 0.75).
+    assert np.all(np.diff(res.lbf) <= 1e-12)
+    assert res.lbf[0] > res.lbf[1] + 1.0
+    assert [int(np.argmax(a)) for a in res.alpha] == [17, 15, 15]
+    assert [int(np.argmax(lv)) for lv in res.lbf_variable] == [17, 15, 15]
+    assert res.mu[0, 17] > 0.0
+    assert res.mu[1, 15] < 0.0
+    assert res.mu[2, 15] < 0.0
+    assert np.all(res.mu2 >= res.mu ** 2 - 1e-12)
+    assert rhos[0] < rhos[1]
+    assert rhos[2] < rhos[0]
+    assert len(res.credible_sets) >= 1
+    seen_comps = set()
+    for cs in res.credible_sets:
+        k = cs["component"]
+        assert 0 <= k < res.lbf.size and k not in seen_comps
+        seen_comps.add(k)
+        assert abs(cs["lbf"] - float(res.lbf[k])) < 1e-12
+        assert int(np.argmax(res.alpha[k])) in cs["indices"]
+        assert int(np.argmax(res.lbf_variable[k])) in cs["indices"]
+
+
+def test_multi_ancestry_resorts_out_of_order_two_component_pair():
+    """Verify the re-sort swaps a two-component pair entered out of order during the forward pass."""
+    p = 40
+    R0 = _ar1(p, 0.70)
+    R1 = _ar1(p, 0.20)
+    z0 = -14.0 * R0[:, 15] + 14.0 * R0[:, 17]
+    z1 = -14.0 * R1[:, 15] + 14.0 * R1[:, 17]
+
+    res = apsidal.finemap_multi_ancestry([z0, z1], [R0, R1])
+    assert res.lbf.size == 2
+    assert np.all(np.diff(res.lbf) <= 1e-12)
+    # Without the re-sort, SNP 15 enters first (LBF ~185.04) ahead of SNP 17 (~186.08).
+    assert [int(np.argmax(a)) for a in res.alpha] == [17, 15]
+    assert [int(np.argmax(lv)) for lv in res.lbf_variable] == [17, 15]
+    assert res.mu[0, 17] > 0.0
+    assert res.mu[1, 15] < 0.0
+    assert np.all(res.mu2 >= res.mu ** 2 - 1e-12)
+    assert len(res.credible_sets) >= 1
+    seen_comps = set()
+    for cs in res.credible_sets:
+        k = cs["component"]
+        assert 0 <= k < res.lbf.size and k not in seen_comps
+        seen_comps.add(k)
+        assert abs(cs["lbf"] - float(res.lbf[k])) < 1e-12
+        assert int(np.argmax(res.alpha[k])) in cs["indices"]
+        assert int(np.argmax(res.lbf_variable[k])) in cs["indices"]
